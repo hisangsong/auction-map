@@ -77,6 +77,23 @@ export default async function handler(req, res) {
   // debug=1 이면 각 레이어의 원본 properties 키를 함께 돌려줘 필드명/ID 검증에 쓴다.
   const debug = String(req.query.debug || "") === "1";
 
+  // debug=raw 이면 VWorld 원시 응답(HTTP 상태+본문 일부)을 그대로 돌려준다(진단용).
+  if (String(req.query.debug || "") === "raw") {
+    const geom = `POINT(${lng} ${lat})`;
+    const url = "https://api.vworld.kr/req/data?service=data&request=GetFeature&version=2.0" +
+      "&format=json&size=5&page=1&geometry=false&crs=EPSG:4326&data=LT_C_UQ111" +
+      "&geomFilter=" + encodeURIComponent(geom) +
+      "&domain=" + encodeURIComponent(DOMAIN) + "&key=" + encodeURIComponent(key);
+    try {
+      const r = await fetch(url);
+      const t = await r.text();
+      res.status(200).json({ httpStatus: r.status, domainUsed: DOMAIN, keyLen: key.length, bodyHead: t.slice(0, 400) });
+    } catch (e) {
+      res.status(200).json({ fetchError: String(e), stack: String(e && e.stack).slice(0, 400) });
+    }
+    return;
+  }
+
   try {
     // 1) 용도지역: 순차로 시도, 첫 히트에서 멈춘다.
     let zones = [], zoneStatus = null;
