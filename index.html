@@ -483,8 +483,8 @@
       try {
         const j = await (await fetch("/api/landuse?lat=" + lat + "&lng=" + lng)).json();
         if (!j || j.error) return null;
-        const zones = j.zones || [], overlays = j.overlays || [];
-        return (zones.length || overlays.length) ? { zones, overlays } : null;
+        const zones = j.zones || [], regulations = j.regulations || [];
+        return (zones.length || regulations.length) ? { zones, regulations } : null;
       } catch (e) { return null; }
     }
     async function analyzeLocation() {
@@ -497,7 +497,7 @@
         const near = nd != null ? " (최단 " + (nd >= 1000 ? (nd / 1000).toFixed(1) + "km" : nd + "m") + ")" : "";
         let zoneLine = "";
         const land = r.land;
-        if (land && (land.zones.length || land.overlays.length)) {
+        if (land && (land.zones.length || land.regulations.length)) {
           let inner = "";
           if (land.zones.length) {
             const zi = zoneInfo(land.zones[0]);
@@ -505,15 +505,11 @@
               (zi ? '<br><span style="color:var(--muted);font-size:11.5px;">건폐율 ≤' + zi.bc + '% · 용적률 ≤' + zi.far +
                 '% <span style="opacity:.8">(법정상한·조례별 상이)</span></span>' : '');
           }
-          const seenOv = new Set();
-          land.overlays.forEach(o => {
-            // 용도지구는 uname 에 지구명이 직접 담겨오므로 그 이름을 그대로 쓴다.
-            const txt = (o.label === "용도지구" && o.name) ? o.name
-              : o.label + (o.name && o.name !== o.label ? ' (' + o.name + ')' : '');
-            if (seenOv.has(txt)) return; seenOv.add(txt);
-            const warn = o.warn || (o.name && (o.name.includes("고도") || o.name.includes("개발제한")));
+          // 규제 지정명은 VWorld 가 준 실제 이름 그대로. 개발을 제약하는 것은 🚫 빨강 강조.
+          const RE_WARN = /개발제한|도시자연공원|토지거래|허가구역|고도지구/;
+          land.regulations.forEach(nm => {
             inner += (inner ? '<br>' : '') +
-              (warn ? '<span style="color:#fca5a5;">🚫 ' + txt + '</span>' : '📐 ' + txt + ' 지정');
+              (RE_WARN.test(nm) ? '<span style="color:#fca5a5;">🚫 ' + nm + '</span>' : '📐 ' + nm);
           });
           zoneLine = '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.9;color:var(--text);">' +
             inner + '</div>';
