@@ -217,6 +217,7 @@
       <div class="filters" id="yuchalFilters"></div>
     </div>
     <div id="alertBanner" style="display:none;width:100%;margin-top:8px;padding:9px 12px;border-radius:10px;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.4);font-size:12.5px;color:#bae6fd;line-height:1.5;"></div>
+    <div id="freshBanner" style="display:none;width:100%;margin-top:8px;padding:9px 12px;border-radius:10px;background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.45);font-size:12.5px;color:#fde68a;line-height:1.5;"></div>
   </header>
 
   <div class="main">
@@ -580,6 +581,29 @@
       renderAlertBanner();
     }
 
+    // 데이터 신뢰 UI: 수집(자동 갱신)이 지연·실패하면 지도는 옛 데이터를 보여주게 된다.
+    // 기준일이 오래됐으면(2일 이상) 경고 배너로 알려 "틀린 정보로 입찰"을 막는다.
+    function daysSince(s) {
+      if (!s) return null;
+      const d = new Date(s + "T00:00:00");
+      if (isNaN(d.getTime())) return null;
+      const t = new Date(); t.setHours(0, 0, 0, 0);
+      return Math.round((t - d) / 86400000);
+    }
+    function renderFreshness() {
+      const el = document.getElementById("freshBanner"); if (!el) return;
+      const STALE = 2; // 기준일이 오늘/어제면 정상, 2일 이상이면 경고
+      const parts = [];
+      const ad = daysSince(DATA && DATA.updatedAt);
+      if (ad !== null && ad >= STALE) parts.push("경매 " + ad + "일 전(" + DATA.updatedAt + ")");
+      const od = daysSince(onbidUpdatedAt);
+      if (od !== null && od >= STALE) parts.push("공매 " + od + "일 전(" + onbidUpdatedAt + ")");
+      if (!parts.length) { el.style.display = "none"; return; }
+      el.style.display = "";
+      el.innerHTML = "⚠️ 데이터가 오래됐습니다 (" + parts.join(", ") + " 기준). 자동 수집이 지연·실패했을 수 있어 " +
+        "실제 매각기일·최저가와 다를 수 있으니, 입찰 전 <b>대법원 법원경매</b>/<b>온비드</b> 원문을 반드시 확인하세요.";
+    }
+
     // ② 신규물건(🆕) 감지 — 이전 방문 대비 새 고유번호
     const SEEN_KEY = "auctionSeenIds";
     let seenIds = new Set(), seenBaseline = false, newItemIds = new Set();
@@ -880,6 +904,7 @@
       await apply();
       openItemById(pendingItem);
       renderAlertBanner(); // 관심물건 매각임박 알림
+      renderFreshness();   // 데이터 기준일이 오래됐으면 경고
     }
 
     function updateFilterControlsDisabled() {
@@ -909,6 +934,7 @@
 
     // 매일 저장되는 onbid.json(전국 공매)을 한 번만 불러와 시/도별로 묶는다.
     let onbidStored = null; // null=미시도, true=저장파일 사용, false=라이브 폴백
+    let onbidUpdatedAt = null; // 공매 저장파일 기준일(신선도 배너용)
     async function ensureOnbidStored() {
       if (onbidStored !== null) return;
       try {
@@ -917,10 +943,12 @@
         const j = await res.json();
         const arr = j.items || [];
         if (!arr.length) { onbidStored = false; return; }
+        onbidUpdatedAt = j.updatedAt || null;
         const g = {};
         arr.forEach(it => { const s = it.시도; if (!s) return; (g[s] = g[s] || []).push(it); });
         onbidBySido = g;
         onbidStored = true;
+        renderFreshness(); // 공매 기준일 확보 후 신선도 재평가
       } catch (e) { onbidStored = false; }
     }
     // 선택한 시/도의 공매를 반환. 저장파일(onbid.json)이 있으면 그걸, 없으면 라이브 API로.
