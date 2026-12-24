@@ -1,24 +1,38 @@
-// 도시계획(용도지역) 조회 프록시 — VWorld 데이터 API 사용.
-// 경매 물건의 좌표(lat/lng)로 "용도지역"을 조회한다. 용도지역은 보통 필지고유번호(PNU)로만
-// 조회되지만, VWorld 데이터 API는 좌표 geomFilter=POINT(lng lat) 로 바로 조회할 수 있다.
-// (LT_C_UQ111 레이어의 pnu attrFilter 는 INVALID_RANGE 로 거부되는 공개 결함이 있어 좌표로 조회)
+// 도시계획 조회 프록시 — VWorld 데이터 API 사용.
+// 경매 물건의 좌표(lat/lng)로 "용도지역 + 주요 도시계획 규제"를 조회한다.
+// 용도지역은 보통 필지고유번호(PNU)로만 조회되지만, VWorld 데이터 API는
+// geomFilter=POINT(lng lat) 좌표 질의로 바로 조회할 수 있다.
 //
 // GET /api/landuse?lat=37.49&lng=126.95
-// 인증키: Vercel 환경변수 VWORLD_KEY (vworld.kr 발급, 등록 도메인에 auction-map 추가 필요).
-//   키가 없으면 NO_KEY 를 돌려주고, 프런트는 '용도지역' 줄을 조용히 생략한다.
+// 인증키: Vercel 환경변수 VWORLD_KEY (vworld.kr 발급, 등록 도메인에 auction-map 추가).
+//   키가 없으면 NO_KEY 를 돌려주고, 프런트는 도시계획 줄을 조용히 생략한다.
 //
-// 용도지역명은 각 피처의 properties.uname 에 있다(prpos_area_dstrc_nm 아님).
-// 도시지역 레이어에는 uname 이 null 인 피처(ucode=UQA01X)가 섞여 오므로 uname 있는 것만 쓴다.
+// 설계 노트: 오버레이(개발제한구역·지구단위계획·용도지구)의 레이어 ID/필드명은 공개
+//   2차 자료 기반이라 100% 확정은 아니다. 틀린 ID는 결과가 비어 '미지정'으로 처리되어
+//   무해하다(거짓 음성 가능). 좌표에 피처가 '있다/없다'로 지정 여부는 확실히 잡는다.
+//   이름 필드는 여러 후보에서 추출한다.
 
-const LAYERS = [
-  "LT_C_UQ111", // 용도지역(국토계획법) - 도시지역 (주거/상업/공업/녹지)
-  "LT_C_UQ112", // 용도지역 - 관리지역 (계획/생산/보전관리)
-  "LT_C_UQ113", // 용도지역 - 농림지역
-  "LT_C_UQ114", // 용도지역 - 자연환경보전지역
+// 용도지역(국토계획법) — uname 필드. 하나라도 잡히면 그걸 쓴다(도시→관리→농림→자연환경보전).
+const ZONE_LAYERS = ["LT_C_UQ111", "LT_C_UQ112", "LT_C_UQ113", "LT_C_UQ114"];
+
+// 추가 도시계획 규제 오버레이 — 좌표에 피처가 있으면 '지정'으로 본다.
+const OVERLAY_LAYERS = [
+  { id: "LT_C_UQ162",     label: "개발제한구역", warn: true }, // 그린벨트(건축 강한 제한)
+  { id: "LT_C_UPISUQ161", label: "지구단위계획구역" },
+  { id: "LT_C_UQ123",     label: "고도지구",     warn: true }, // 높이 제한
+  { id: "LT_C_UQ124",     label: "방화지구" },
+  { id: "LT_C_UQ121",     label: "경관지구" },
 ];
 
-// 물건 주소 도메인(키 등록 도메인과 일치해야 VWorld 가 INCORRECT_KEY 를 내지 않는다)
 const DOMAIN = process.env.VWORLD_DOMAIN || "https://auction-map-gamma.vercel.app";
+
+const NAME_FIELDS = ["uname", "dgm_nm", "mngm_nm", "prd_se_nm", "dstrc_nm",
+  "jyul_nm", "ldcg_nm", "label", "gb_nm", "nm"];
+function pickName(props) {
+  if (!props) return null;
+  for (const f of NAME_FIELDS) if (props[f]) return String(props[f]);
+  return null;
+}
 
 async function queryLayer(layer, lng, lat, key) {
   const geom = `POINT(${lng} ${lat})`;
@@ -29,18 +43,17 @@ async function queryLayer(layer, lng, lat, key) {
     "&geomFilter=" + encodeURIComponent(geom) +
     "&domain=" + encodeURIComponent(DOMAIN) +
     "&key=" + encodeURIComponent(key);
-  const r = await fetch(url);
-  const j = await r.json();
-  const status = j && j.response && j.response.status;
-  if (status !== "OK") return { status, zones: [] };
-  const feats = (j.response.result && j.response.result.featureCollection &&
-    j.response.result.featureCollection.features) || [];
-  const zones = [];
-  for (const f of feats) {
-    const nm = f && f.properties && f.properties.uname;
-    if (nm && !zones.includes(nm)) zones.push(nm);
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    const status = j && j.response && j.response.status;
+    if (status !== "OK") return { status, features: [] };
+    const feats = (j.response.result && j.response.result.featureCollection &&
+      j.response.result.featureCollection.features) || [];
+    return { status: "OK", features: feats };
+  } catch (e) {
+    return { status: "ERR", features: [], error: String(e) };
   }
-  return { status: "OK", zones };
 }
 
 export default async function handler(req, res) {
@@ -52,16 +65,35 @@ export default async function handler(req, res) {
   const lat = parseFloat(req.query.lat), lng = parseFloat(req.query.lng);
   if (!isFinite(lat) || !isFinite(lng)) { res.status(200).json({ error: "BAD_PARAMS" }); return; }
 
+  // debug=1 이면 각 레이어의 원본 properties 키를 함께 돌려줘 필드명/ID 검증에 쓴다.
+  const debug = String(req.query.debug || "") === "1";
+
   try {
-    // 도시지역(UQ111)이 대부분을 커버. 비면 관리/농림/자연환경보전을 순서대로 시도.
-    let zones = [], lastStatus = null;
-    for (const layer of LAYERS) {
+    // 1) 용도지역: 순차로 시도, 첫 히트에서 멈춘다.
+    let zones = [], zoneStatus = null;
+    for (const layer of ZONE_LAYERS) {
       const r = await queryLayer(layer, lng, lat, key);
-      lastStatus = r.status;
-      if (r.zones.length) { zones = r.zones; break; }
+      zoneStatus = r.status;
+      const names = r.features.map(f => f.properties && f.properties.uname).filter(Boolean);
+      if (names.length) { zones = [...new Set(names)]; break; }
     }
+
+    // 2) 오버레이 규제: 병렬 조회, 피처가 있으면 '지정'.
+    const ovResults = await Promise.all(OVERLAY_LAYERS.map(async (o) => {
+      const r = await queryLayer(o.id, lng, lat, key);
+      const present = r.features.length > 0;
+      const name = present ? pickName(r.features[0].properties) : null;
+      const out = { label: o.label, present, name, warn: !!o.warn };
+      if (debug) out._props = present ? Object.keys(r.features[0].properties || {}) : [];
+      if (debug) out._status = r.status;
+      return out;
+    }));
+    const overlays = ovResults.filter(o => o.present);
+
     res.setHeader("Cache-Control", "s-maxage=86400, stale-while-revalidate=604800");
-    res.status(200).json({ zones, status: lastStatus });
+    res.status(200).json(debug
+      ? { zones, zoneStatus, overlays: ovResults }
+      : { zones, overlays });
   } catch (e) {
     res.status(200).json({ error: "FETCH_ERR", message: String(e) });
   }

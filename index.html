@@ -482,7 +482,9 @@
     async function fetchLandUse(lat, lng) {
       try {
         const j = await (await fetch("/api/landuse?lat=" + lat + "&lng=" + lng)).json();
-        return (j && j.zones && j.zones.length) ? j.zones : null;
+        if (!j || j.error) return null;
+        const zones = j.zones || [], overlays = j.overlays || [];
+        return (zones.length || overlays.length) ? { zones, overlays } : null;
       } catch (e) { return null; }
     }
     async function analyzeLocation() {
@@ -494,13 +496,22 @@
         const nd = r.sub.nearest;
         const near = nd != null ? " (최단 " + (nd >= 1000 ? (nd / 1000).toFixed(1) + "km" : nd + "m") + ")" : "";
         let zoneLine = "";
-        if (r.land && r.land.length) {
-          const zi = zoneInfo(r.land[0]);
-          zoneLine = '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.8;color:var(--text);">' +
-            '🏙️ 용도지역: <b>' + r.land.join(", ") + '</b>' +
-            (zi ? '<br><span style="color:var(--muted);font-size:11.5px;">건폐율 ≤' + zi.bc + '% · 용적률 ≤' + zi.far +
-              '% <span style="opacity:.8">(법정상한·조례별 상이)</span></span>' : '') +
-          '</div>';
+        const land = r.land;
+        if (land && (land.zones.length || land.overlays.length)) {
+          let inner = "";
+          if (land.zones.length) {
+            const zi = zoneInfo(land.zones[0]);
+            inner += '🏙️ 용도지역: <b>' + land.zones.join(", ") + '</b>' +
+              (zi ? '<br><span style="color:var(--muted);font-size:11.5px;">건폐율 ≤' + zi.bc + '% · 용적률 ≤' + zi.far +
+                '% <span style="opacity:.8">(법정상한·조례별 상이)</span></span>' : '');
+          }
+          land.overlays.forEach(o => {
+            const txt = o.label + (o.name && o.name !== o.label ? ' (' + o.name + ')' : '');
+            inner += (inner ? '<br>' : '') +
+              (o.warn ? '<span style="color:#fca5a5;">🚫 ' + txt + '</span>' : '📐 ' + txt + ' 지정');
+          });
+          zoneLine = '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.9;color:var(--text);">' +
+            inner + '</div>';
         }
         box.innerHTML =
           '<div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">📍 입지 점수 ' + sc +
