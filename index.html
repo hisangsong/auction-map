@@ -464,6 +464,27 @@
       s += Math.min(r.cvs.total, 10) * 0.6; // ≤6  편의
       return Math.round(Math.min(s, 100));
     }
+    // 용도지역 → 건폐율·용적률 법정 상한(국토계획법 시행령; 실제 수치는 지자체 조례). 참고용.
+    const ZONE_FAR = [
+      ["제1종전용주거", 50, 100], ["제2종전용주거", 50, 150],
+      ["제1종일반주거", 60, 200], ["제2종일반주거", 60, 250], ["제3종일반주거", 50, 300],
+      ["준주거", 70, 500],
+      ["중심상업", 90, 1500], ["일반상업", 80, 1300], ["근린상업", 70, 900], ["유통상업", 80, 1100],
+      ["전용공업", 70, 300], ["일반공업", 70, 350], ["준공업", 70, 400],
+      ["보전녹지", 20, 80], ["생산녹지", 20, 100], ["자연녹지", 20, 100],
+      ["계획관리", 40, 100], ["생산관리", 20, 80], ["보전관리", 20, 80],
+      ["농림", 20, 80], ["자연환경보전", 20, 80],
+    ];
+    function zoneInfo(name) {
+      for (const [k, bc, far] of ZONE_FAR) if (name.includes(k)) return { bc, far };
+      return null;
+    }
+    async function fetchLandUse(lat, lng) {
+      try {
+        const j = await (await fetch("/api/landuse?lat=" + lat + "&lng=" + lng)).json();
+        return (j && j.zones && j.zones.length) ? j.zones : null;
+      } catch (e) { return null; }
+    }
     async function analyzeLocation() {
       const it = curDetailItem; if (!it || it.lat == null) return;
       const box = document.getElementById("locInfo"); if (!box) return;
@@ -472,6 +493,15 @@
         const sc = locScore(r);
         const nd = r.sub.nearest;
         const near = nd != null ? " (최단 " + (nd >= 1000 ? (nd / 1000).toFixed(1) + "km" : nd + "m") + ")" : "";
+        let zoneLine = "";
+        if (r.land && r.land.length) {
+          const zi = zoneInfo(r.land[0]);
+          zoneLine = '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.8;color:var(--text);">' +
+            '🏙️ 용도지역: <b>' + r.land.join(", ") + '</b>' +
+            (zi ? '<br><span style="color:var(--muted);font-size:11.5px;">건폐율 ≤' + zi.bc + '% · 용적률 ≤' + zi.far +
+              '% <span style="opacity:.8">(법정상한·조례별 상이)</span></span>' : '') +
+          '</div>';
+        }
         box.innerHTML =
           '<div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">📍 입지 점수 ' + sc +
             '<span style="color:var(--muted);font-size:12px;font-weight:400;">/100</span></div>' +
@@ -480,13 +510,18 @@
             '🏫 학교 ' + r.sch.total + '곳 &nbsp; 🏥 병원 ' + r.hos.total + '곳<br>' +
             '🛒 마트 ' + r.mart.total + '곳 &nbsp; 🏪 편의 ' + r.cvs.total + '곳' +
           '</div>' +
-          '<div style="font-size:11px;color:var(--muted);margin-top:6px;">※ 카카오 장소 기준 참고치(반경 500m~1.5km). 점수는 간이 지표입니다.</div>';
+          zoneLine +
+          '<div style="font-size:11px;color:var(--muted);margin-top:6px;">※ 인프라=카카오 장소(반경 500m~1.5km), 용도지역=VWorld. 참고 지표입니다.</div>';
       };
       if (locCache[k]) { render(locCache[k]); return; }
       box.textContent = "불러오는 중…";
       try {
-        const res = await Promise.all(PLACE_QUERY.map(q => catSearch(q.code, it.lat, it.lng, q.radius)));
+        const [res, land] = await Promise.all([
+          Promise.all(PLACE_QUERY.map(q => catSearch(q.code, it.lat, it.lng, q.radius))),
+          fetchLandUse(it.lat, it.lng),
+        ]);
         const r = {}; PLACE_QUERY.forEach((q, i) => { r[q.key] = res[i]; });
+        r.land = land;
         locCache[k] = r; render(r);
       } catch (e) { box.textContent = "입지 정보를 불러오지 못했습니다."; }
     }
