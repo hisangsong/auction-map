@@ -426,6 +426,71 @@
         '</div></details>';
     }
 
+    /* ===== 📍 입지 분석 — Kakao Places 로 주변 인프라 집계(참고 지표) ===== */
+    const PLACE_QUERY = [
+      { key: "sub",  code: "SW8", label: "지하철", radius: 1500 },
+      { key: "sch",  code: "SC4", label: "학교",   radius: 1000 },
+      { key: "hos",  code: "HP8", label: "병원",   radius: 1000 },
+      { key: "mart", code: "MT1", label: "마트",   radius: 1500 },
+      { key: "cvs",  code: "CS2", label: "편의",   radius: 500 },
+    ];
+    const locCache = {};
+    function locationHtml(it) {
+      if (!it || it.lat == null) return "";
+      return '<details class="loc-box" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);" ontoggle="if(this.open) analyzeLocation()">' +
+        '<summary style="padding:10px 12px;cursor:pointer;font-weight:600;font-size:13px;">📍 입지 분석 ' +
+          '<span style="color:var(--muted);font-weight:400;">주변 인프라</span></summary>' +
+        '<div id="locInfo" style="padding:2px 12px 12px;font-size:12.5px;color:var(--muted);">펼치면 분석합니다…</div>' +
+      '</details>';
+    }
+    function catSearch(code, lat, lng, radius) {
+      return new Promise(resolve => {
+        if (!places) { resolve({ total: 0, nearest: null }); return; }
+        places.categorySearch(code, (data, status, pagination) => {
+          if (status === kakao.maps.services.Status.OK && data.length) {
+            const total = (pagination && pagination.totalCount) || data.length;
+            const dists = data.map(d => +d.distance).filter(x => !isNaN(x));
+            resolve({ total, nearest: dists.length ? Math.min(...dists) : null });
+          } else resolve({ total: 0, nearest: null });
+        }, { location: new kakao.maps.LatLng(lat, lng), radius, sort: kakao.maps.services.SortBy.DISTANCE });
+      });
+    }
+    function locScore(r) {
+      let s = 0;
+      if (r.sub.nearest != null) s += r.sub.nearest <= 400 ? 35 : r.sub.nearest <= 800 ? 26 : r.sub.nearest <= 1500 ? 16 : 8;
+      s += Math.min(r.sch.total, 5) * 5;    // ≤25 학교
+      s += Math.min(r.hos.total, 8) * 2;    // ≤16 병원
+      s += Math.min(r.mart.total, 3) * 6;   // ≤18 마트
+      s += Math.min(r.cvs.total, 10) * 0.6; // ≤6  편의
+      return Math.round(Math.min(s, 100));
+    }
+    async function analyzeLocation() {
+      const it = curDetailItem; if (!it || it.lat == null) return;
+      const box = document.getElementById("locInfo"); if (!box) return;
+      const k = favKey(it);
+      const render = (r) => {
+        const sc = locScore(r);
+        const nd = r.sub.nearest;
+        const near = nd != null ? " (최단 " + (nd >= 1000 ? (nd / 1000).toFixed(1) + "km" : nd + "m") + ")" : "";
+        box.innerHTML =
+          '<div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px;">📍 입지 점수 ' + sc +
+            '<span style="color:var(--muted);font-size:12px;font-weight:400;">/100</span></div>' +
+          '<div style="line-height:1.9;color:var(--text);">' +
+            '🚇 지하철 ' + r.sub.total + '곳' + near + '<br>' +
+            '🏫 학교 ' + r.sch.total + '곳 &nbsp; 🏥 병원 ' + r.hos.total + '곳<br>' +
+            '🛒 마트 ' + r.mart.total + '곳 &nbsp; 🏪 편의 ' + r.cvs.total + '곳' +
+          '</div>' +
+          '<div style="font-size:11px;color:var(--muted);margin-top:6px;">※ 카카오 장소 기준 참고치(반경 500m~1.5km). 점수는 간이 지표입니다.</div>';
+      };
+      if (locCache[k]) { render(locCache[k]); return; }
+      box.textContent = "불러오는 중…";
+      try {
+        const res = await Promise.all(PLACE_QUERY.map(q => catSearch(q.code, it.lat, it.lng, q.radius)));
+        const r = {}; PLACE_QUERY.forEach((q, i) => { r[q.key] = res[i]; });
+        locCache[k] = r; render(r);
+      } catch (e) { box.textContent = "입지 정보를 불러오지 못했습니다."; }
+    }
+
     function toggleFav(it) {
       if (!it) return;
       const k = favKey(it);
@@ -1853,6 +1918,7 @@
         '<button class="doc-btn" style="margin-top:14px;width:100%" onclick="openReport()">📄 종합 리포트</button>'+
         '<button class="fav-star-detail'+(isFav(it)?' active':'')+'" onclick="toggleFav(curDetailItem)" style="margin-top:10px;">'+
           (isFav(it)?'★ 관심목록에서 제거':'☆ 관심목록에 추가')+'</button>'+
+        locationHtml(it)+
         notesHtml(it)+
         '<button class="doc-btn secondary" style="margin-top:14px;width:100%" onclick="toggleRoadview()">🚶 로드뷰 보기</button>'+
         '<div class="rv-box" id="rvBox"></div>'+
@@ -1894,6 +1960,7 @@
         '<button class="doc-btn" style="margin-top:14px;width:100%" onclick="openReport()">📄 종합 리포트</button>'+
         '<button class="fav-star-detail'+(isFav(it)?' active':'')+'" onclick="toggleFav(curDetailItem)" style="margin-top:10px;">'+
           (isFav(it)?'★ 관심목록에서 제거':'☆ 관심목록에 추가')+'</button>'+
+        locationHtml(it)+
         notesHtml(it)+
         '<button class="doc-btn secondary" style="margin-top:14px;width:100%" onclick="toggleRoadview()">🚶 로드뷰 보기</button>'+
         '<div class="rv-box" id="rvBox"></div>'+
