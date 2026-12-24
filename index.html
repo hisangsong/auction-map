@@ -505,10 +505,15 @@
               (zi ? '<br><span style="color:var(--muted);font-size:11.5px;">건폐율 ≤' + zi.bc + '% · 용적률 ≤' + zi.far +
                 '% <span style="opacity:.8">(법정상한·조례별 상이)</span></span>' : '');
           }
+          const seenOv = new Set();
           land.overlays.forEach(o => {
-            const txt = o.label + (o.name && o.name !== o.label ? ' (' + o.name + ')' : '');
+            // 용도지구는 uname 에 지구명이 직접 담겨오므로 그 이름을 그대로 쓴다.
+            const txt = (o.label === "용도지구" && o.name) ? o.name
+              : o.label + (o.name && o.name !== o.label ? ' (' + o.name + ')' : '');
+            if (seenOv.has(txt)) return; seenOv.add(txt);
+            const warn = o.warn || (o.name && (o.name.includes("고도") || o.name.includes("개발제한")));
             inner += (inner ? '<br>' : '') +
-              (o.warn ? '<span style="color:#fca5a5;">🚫 ' + txt + '</span>' : '📐 ' + txt + ' 지정');
+              (warn ? '<span style="color:#fca5a5;">🚫 ' + txt + '</span>' : '📐 ' + txt + ' 지정');
           });
           zoneLine = '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);line-height:1.9;color:var(--text);">' +
             inner + '</div>';

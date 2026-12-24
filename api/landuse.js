@@ -16,12 +16,21 @@
 const ZONE_LAYERS = ["LT_C_UQ111", "LT_C_UQ112", "LT_C_UQ113", "LT_C_UQ114"];
 
 // 추가 도시계획 규제 오버레이 — 좌표에 피처가 있으면 '지정'으로 본다.
+// (레이어 ID는 2026-12 실제 VWorld 호출로 검증함. 무효 ID는 ERROR(INVALID_RANGE)를 내므로 구별됨.)
+//  - 개발제한구역 = LT_C_UQ141 (실GB 좌표에서 확인; uname 필드). LT_C_UQ162는 개발제한구역 아님.
+//  - 지구단위계획구역 = LT_C_UPISUQ161 (dgm_nm 필드)
+//  - 용도지구 = LT_C_UQ121/123/124/125/126/128/129/130 (uname 에 지구명이 직접 담김; 122·127 무효)
 const OVERLAY_LAYERS = [
-  { id: "LT_C_UQ162",     label: "개발제한구역", warn: true }, // 그린벨트(건축 강한 제한)
+  { id: "LT_C_UQ141",     label: "개발제한구역", warn: true }, // 그린벨트(건축 강한 제한)
   { id: "LT_C_UPISUQ161", label: "지구단위계획구역" },
-  { id: "LT_C_UQ123",     label: "고도지구",     warn: true }, // 높이 제한
-  { id: "LT_C_UQ124",     label: "방화지구" },
-  { id: "LT_C_UQ121",     label: "경관지구" },
+  { id: "LT_C_UQ121",     label: "용도지구" },
+  { id: "LT_C_UQ123",     label: "용도지구" },
+  { id: "LT_C_UQ124",     label: "용도지구" },
+  { id: "LT_C_UQ125",     label: "용도지구" },
+  { id: "LT_C_UQ126",     label: "용도지구" },
+  { id: "LT_C_UQ128",     label: "용도지구" },
+  { id: "LT_C_UQ129",     label: "용도지구" },
+  { id: "LT_C_UQ130",     label: "용도지구" },
 ];
 
 const DOMAIN = process.env.VWORLD_DOMAIN || "https://auction-map-gamma.vercel.app";
