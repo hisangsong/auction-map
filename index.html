@@ -2340,6 +2340,46 @@
         navigator.serviceWorker.register("sw.js").catch(() => {});
       });
     }
+
+    /* ===== 새 배포 감지 → 갱신 토스트 (탭을 열어둔 사용자도 즉시 반영) =====
+       처음 로드 때의 배포 SHA를 기억하고, 탭이 다시 보일 때마다 /api/version 을
+       조회해 값이 달라지면 "새 버전" 토스트를 띄운다. 탭하면 새로고침(네트워크 우선
+       SW가 최신 index.html을 받음). */
+    (function setupUpdateToast() {
+      let bootSha = null, notified = false, checking = false;
+      async function getSha() {
+        try {
+          const r = await fetch("/api/version", { cache: "no-store" });
+          if (!r.ok) return null;
+          return (await r.json()).sha || null;
+        } catch (e) { return null; }
+      }
+      function showToast() {
+        if (notified || document.getElementById("updToast")) return;
+        notified = true;
+        const t = document.createElement("div");
+        t.id = "updToast";
+        t.innerHTML = "🔄 새 버전이 있습니다 · <b>탭하면 새로고침</b>";
+        t.style.cssText = "position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:100000;" +
+          "background:#0ea5e9;color:#fff;padding:11px 18px;border-radius:999px;font-size:13px;cursor:pointer;" +
+          "box-shadow:0 6px 24px rgba(14,165,233,.5);font-family:inherit;max-width:92vw;white-space:nowrap;";
+        t.onclick = () => location.reload();
+        document.body.appendChild(t);
+      }
+      async function check() {
+        if (checking || notified) return;
+        checking = true;
+        const sha = await getSha();
+        checking = false;
+        if (!sha || sha === "dev") return;
+        if (bootSha === null) { bootSha = sha; return; }
+        if (sha !== bootSha) showToast();
+      }
+      check(); // 최초 SHA 기록
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+      window.addEventListener("focus", check);
+      setInterval(check, 5 * 60 * 1000); // 열어둔 탭도 5분마다 확인
+    })();
   </script>
 </body>
 </html>
