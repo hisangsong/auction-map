@@ -30,6 +30,12 @@ API_URL = f"{BASE_URL}/pgj/pgjsearch/searchControllerMain.on"
 PAGE_SIZE = 40
 REQUEST_DELAY_SEC = 0.6
 
+# fetch_all() 이 마지막 수집 통계를 여기에 남긴다. build_data 가 '완전성 가드'에서 참조.
+#   total_cnt    : API 가 보고한 전체 건수(권위값)
+#   collected    : 실제로 받아온 row 수
+#   failed_pages : 재시도까지 하고도 끝내 못 받은 페이지 수(0이면 완전 수집)
+LAST_STATS = {"total_cnt": 0, "collected": 0, "failed_pages": 0}
+
 # 시/도 코드를 비우면(전체) 전국 대상으로 조회된다.
 SIDO_CODE = ""
 
@@ -249,13 +255,19 @@ def fetch_all() -> list[dict]:
         list(ex.map(work, range(2, total_pages + 1)))
 
     # 실패한 페이지는 마지막에 순차로 한 번 더 시도(부하 완화).
+    truly_failed = 0
     for p in failed:
         try:
             all_rows.extend(_fetch_page(p, bgng, end))
         except Exception as e:
+            truly_failed += 1
             print(f"  {p}페이지 재시도도 실패(건너뜀): {e}", flush=True)
 
-    print(f"수집 완료: {len(all_rows)}/{total_cnt}건", flush=True)
+    # 수집 통계를 전역에 남겨 build_data 의 '완전성 가드'가 참조한다.
+    # (totalCnt 대비 수집률 + 끝까지 실패한 페이지 수로 '완전 수집'인지 판단)
+    LAST_STATS.update(total_cnt=total_cnt, collected=len(all_rows), failed_pages=truly_failed)
+
+    print(f"수집 완료: {len(all_rows)}/{total_cnt}건 (최종 실패 페이지 {truly_failed})", flush=True)
     return all_rows
 
 
