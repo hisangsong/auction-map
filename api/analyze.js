@@ -5,9 +5,9 @@
 // 임차인 대항력 등을 정리한 권리분석 결과를 받아 돌려준다.
 //
 // AI 제공자 폴백 체인(앞의 것이 한도초과·오류·키없음이면 다음으로 자동 전환):
-//   1) Anthropic Claude (ANTHROPIC_API_KEY, https://console.anthropic.com) - 유료(크레딧)
-//   2) Google Gemini (GEMINI_API_KEY, https://aistudio.google.com/apikey) - 무료
-//   3) Groq (GROQ_API_KEY, https://console.groq.com/keys) - Llama 무료
+//   1) Google Gemini (GEMINI_API_KEY, https://aistudio.google.com/apikey) - 무료, 1순위
+//   2) Groq (GROQ_API_KEY, https://console.groq.com/keys) - Llama 무료
+//   3) Anthropic Claude (ANTHROPIC_API_KEY, https://console.anthropic.com) - 유료 폴백(둘 다 실패 시만)
 // 키가 없는 제공자는 건너뛴다.
 //
 // POST /api/analyze  body: { cortOfcCd, saNo, dspslGdsSeq, 사건번호, ... 물건필드 }
@@ -149,8 +149,9 @@ async function callGroq(facts) {
   return { analysis: text, provider: "Groq", model: GROQ_MODEL };
 }
 
-// 시도 순서: Claude → Gemini → Groq (앞의 것이 실패/한도초과/키없음이면 다음으로)
-const PROVIDERS = [callClaude, callGemini, callGroq];
+// 시도 순서: Gemini(무료) → Groq(무료) → Claude(유료 폴백; 둘 다 실패할 때만 과금)
+// 앞의 것이 실패/한도초과/키없음이면 다음으로 자동 전환.
+const PROVIDERS = [callGemini, callGroq, callClaude];
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
