@@ -207,6 +207,7 @@
       </div>
       <select id="areaSel" onchange="onAreaChange(this.value)"></select>
       <button type="button" class="fav-toggle" id="recBtn">⭐ 추천물건</button>
+      <button type="button" class="fav-toggle" id="locateBtn" onclick="locateMe()">📍 내 주변</button>
       <button type="button" class="fav-toggle" id="favToggleBtn"></button>
       <button type="button" class="fav-toggle" id="compareBtn" onclick="openCompare()">📋 비교·일정</button>
       <button type="button" class="fav-toggle" id="shareBtn" onclick="shareView()">🔗 공유</button>
@@ -232,6 +233,7 @@
         <option value="priceAsc">최저가 낮은순</option>
         <option value="priceDesc">최저가 높은순</option>
         <option value="pyeong">평단가 낮은순</option>
+        <option value="distance">📍 내 주변 가까운순</option>
       </select>
       <div id="list"></div>
     </aside>
@@ -1271,12 +1273,14 @@
         priceAsc:  (a,b) => (a.최저가||0) - (b.최저가||0),
         priceDesc: (a,b) => (b.최저가||0) - (a.최저가||0),
         pyeong:    (a,b) => pyv(a) - pyv(b),
+        distance:  (a,b) => distKm(a) - distKm(b),
       }[curSort];
       shown = cmp ? shownNatural.slice().sort(cmp) : shownNatural.slice();
     }
     function onSortChange(v) {
       curSort = v;
       activeIdx = -1;
+      if (v === "distance" && !userPos) { locateMe(); return; } // 위치 먼저 확보
       applySort();
       render(false);
     }
@@ -1478,6 +1482,62 @@
         btn.textContent = prevText;
         researching = false;
       }
+    }
+
+    /* ===== 📍 내 주변(GPS) — 현재 위치 기준으로 지도 이동 + 주변 물건 거리순 ===== */
+    let userPos = null, userMarker = null;
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371, toR = x => x * Math.PI / 180;
+      const dLat = toR(lat2 - lat1), dLng = toR(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    }
+    function distKm(it) {
+      return (userPos && it.lat != null)
+        ? haversineKm(userPos.lat, userPos.lng, it.lat, it.lng) : Infinity;
+    }
+    function locateMe() {
+      const btn = document.getElementById("locateBtn");
+      if (!navigator.geolocation) { window.alert("이 브라우저는 위치 기능을 지원하지 않습니다."); return; }
+      const prev = btn.textContent;
+      btn.textContent = "📍 위치 확인 중…"; btn.disabled = true;
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          const ll = new kakao.maps.LatLng(userPos.lat, userPos.lng);
+          // 현재 위치 마커(파란 점)
+          if (userMarker) userMarker.setMap(null);
+          const dot = document.createElement("div");
+          dot.style.cssText = "width:16px;height:16px;border-radius:50%;background:#3b82f6;" +
+            "border:3px solid #fff;box-shadow:0 0 0 4px rgba(59,130,246,.35);";
+          userMarker = new kakao.maps.CustomOverlay({ position: ll, content: dot, zIndex: 9999 });
+          userMarker.setMap(map);
+          // 지도 이동(자동 재검색 이벤트는 잠시 막고 직접 호출)
+          userMovedMap = true;
+          suppressMapMoveEvent = true;
+          map.setLevel(5);
+          map.setCenter(ll);
+          curSort = "distance";
+          const ss = document.getElementById("sortSel"); if (ss) ss.value = "distance";
+          btn.classList.add("active");
+          setTimeout(() => {
+            suppressMapMoveEvent = false;
+            researchInMapBounds(false).finally(() => {
+              btn.textContent = prev; btn.disabled = false;
+            });
+          }, 350);
+        },
+        err => {
+          btn.textContent = prev; btn.disabled = false;
+          let m = "위치를 가져오지 못했습니다.";
+          if (err.code === 1) m = "위치 권한이 거부되었습니다. 브라우저 주소창의 위치 아이콘에서 이 사이트의 위치 접근을 허용해 주세요.";
+          else if (err.code === 2) m = "현재 위치를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+          else if (err.code === 3) m = "위치 확인 시간이 초과됐습니다. 다시 시도해 주세요.";
+          window.alert(m);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
     }
 
     let overlays = [];
