@@ -356,6 +356,74 @@
       return parts.join(" · ");
     }
 
+    /* ===== 물건별 메모·체크리스트(입찰 전 실사) — 이 기기(localStorage)에 저장 ===== */
+    const NOTES_KEY = "auctionNotes";
+    const CHECKLIST = [
+      { id: "reg",  t: "등기부등본 열람 → 말소기준권리 확인" },
+      { id: "sr",   t: "인수되는 선순위 권리 확인(가등기·지상권·유치권·법정지상권 등)" },
+      { id: "ten",  t: "전입세대 열람 → 대항력 있는 임차인 확인" },
+      { id: "dep",  t: "임차보증금 인수 여부 / 배당 확인" },
+      { id: "vis",  t: "현장 임장 — 실제 점유자·물건 상태 확인" },
+      { id: "mgmt", t: "관리비·공과금 체납 확인" },
+      { id: "mkt",  t: "주변 실거래가·시세 비교" },
+      { id: "bid",  t: "적정 입찰가 산정" },
+      { id: "evi",  t: "명도 난이도·인도명령 가능성 검토" },
+      { id: "loan", t: "낙찰 후 대출(경락잔금) 가능 여부 확인" },
+    ];
+    function loadNotes() { try { return JSON.parse(localStorage.getItem(NOTES_KEY) || "{}"); } catch (e) { return {}; } }
+    let notesStore = loadNotes();
+    function saveNotes() { try { localStorage.setItem(NOTES_KEY, JSON.stringify(notesStore)); } catch (e) {} }
+    function noteOf(it) { return (it && notesStore[favKey(it)]) || { memo: "", checks: {} }; }
+    function noteEntry(it) { const k = favKey(it); return notesStore[k] || (notesStore[k] = { memo: "", checks: {} }); }
+    function notesDone(it) { const n = noteOf(it); return CHECKLIST.filter(c => n.checks && n.checks[c.id]).length; }
+    function hasNotes(it) { const n = noteOf(it); return !!(n.memo && n.memo.trim()) || notesDone(it) > 0; }
+    function escHtml(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, m =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+    function toggleCheck(id) {
+      const it = curDetailItem; if (!it) return;
+      const n = noteEntry(it);
+      n.checks[id] = !n.checks[id];
+      n.ts = Date.now();
+      saveNotes();
+      updateNotesProgress();
+      renderList(); // 목록 📝 배지 갱신
+    }
+    function onMemoInput(v) {
+      const it = curDetailItem; if (!it) return;
+      const n = noteEntry(it);
+      n.memo = v;
+      n.ts = Date.now();
+      saveNotes();
+      clearTimeout(window._memoBadgeTimer);
+      window._memoBadgeTimer = setTimeout(renderList, 600); // 타이핑 멈추면 목록 배지 갱신
+    }
+    function updateNotesProgress() {
+      const el = document.getElementById("notesProg");
+      if (el && curDetailItem) el.textContent = "(" + notesDone(curDetailItem) + "/" + CHECKLIST.length + ")";
+    }
+    function notesHtml(it) {
+      const n = noteOf(it);
+      const done = CHECKLIST.filter(c => n.checks && n.checks[c.id]).length;
+      const rows = CHECKLIST.map(c =>
+        '<label style="display:flex;align-items:flex-start;gap:7px;padding:4px 0;cursor:pointer;font-size:12.5px;line-height:1.4;">' +
+          '<input type="checkbox" ' + (n.checks && n.checks[c.id] ? "checked" : "") +
+          ' onchange="toggleCheck(\'' + c.id + '\')" style="margin-top:2px;flex:none;width:15px;height:15px;">' +
+          '<span>' + c.t + '</span></label>').join("");
+      return '<details class="notes-box" style="margin-top:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);">' +
+        '<summary style="padding:10px 12px;cursor:pointer;font-weight:600;font-size:13px;">📝 메모·체크리스트 ' +
+          '<span id="notesProg" style="color:var(--muted);font-weight:400;">(' + done + '/' + CHECKLIST.length + ')</span></summary>' +
+        '<div style="padding:2px 12px 12px;">' +
+          '<div style="margin-bottom:8px;">' + rows + '</div>' +
+          '<textarea oninput="onMemoInput(this.value)" placeholder="현장조사 메모·권리분석 결과·입찰 전략 등 (이 기기에 저장됩니다)" ' +
+            'style="width:100%;min-height:72px;resize:vertical;box-sizing:border-box;font-family:inherit;font-size:12.5px;' +
+            'color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;">' +
+          escHtml(n.memo || "") + '</textarea>' +
+          '<div style="font-size:11px;color:var(--muted);margin-top:6px;">※ 이 기기에만 저장됩니다. (기기 간 동기화는 추후 지원 예정)</div>' +
+        '</div></details>';
+    }
+
     function toggleFav(it) {
       if (!it) return;
       const k = favKey(it);
@@ -1229,6 +1297,7 @@
           (it.구분==="동산" ? '<span class="type-tag" style="background:'+구분색.동산+'">📦 동산</span>' : '')+
           '<span class="meta">'+it.용도+((it.구분==="자동차"||it.구분==="동산")&&it.보관지?' · '+it.보관지:'')+'</span>'+
           (riskFlags(it).length ? '<span title="특수권리 주의" style="color:#fca5a5;font-size:12px;">⚠️</span>' : '')+
+          (hasNotes(it) ? '<span title="메모·체크리스트 작성됨" style="font-size:12px;">📝<span style="color:var(--muted);font-size:11px;">'+notesDone(it)+'/'+CHECKLIST.length+'</span></span>' : '')+
           '<button class="fav-star'+(isFav(it)?' active':'')+'" title="관심목록">'+(isFav(it)?'★':'☆')+'</button></div>'+
           '<div class="addr">'+it.소재지+'</div>'+
           '<div class="row2"><span class="price">'+억(it.최저가)+' <span class="meta">('+it.최저가율+'%)</span></span>'+
@@ -1724,6 +1793,7 @@
         '<button class="doc-btn" style="margin-top:14px;width:100%" onclick="openReport()">📄 종합 리포트</button>'+
         '<button class="fav-star-detail'+(isFav(it)?' active':'')+'" onclick="toggleFav(curDetailItem)" style="margin-top:10px;">'+
           (isFav(it)?'★ 관심목록에서 제거':'☆ 관심목록에 추가')+'</button>'+
+        notesHtml(it)+
         '<button class="doc-btn secondary" style="margin-top:14px;width:100%" onclick="toggleRoadview()">🚶 로드뷰 보기</button>'+
         '<div class="rv-box" id="rvBox"></div>'+
         '<div class="doc-buttons">'+
@@ -1764,6 +1834,7 @@
         '<button class="doc-btn" style="margin-top:14px;width:100%" onclick="openReport()">📄 종합 리포트</button>'+
         '<button class="fav-star-detail'+(isFav(it)?' active':'')+'" onclick="toggleFav(curDetailItem)" style="margin-top:10px;">'+
           (isFav(it)?'★ 관심목록에서 제거':'☆ 관심목록에 추가')+'</button>'+
+        notesHtml(it)+
         '<button class="doc-btn secondary" style="margin-top:14px;width:100%" onclick="toggleRoadview()">🚶 로드뷰 보기</button>'+
         '<div class="rv-box" id="rvBox"></div>'+
         '<button class="doc-btn" style="margin-top:10px;width:100%;background:#a78bfa" onclick="openOnbid(curDetailItem)">🔗 온비드에서 보기</button>'+
