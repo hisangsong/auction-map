@@ -4,15 +4,17 @@
 // 대법원 법원경매정보 공개 API에서 가져와 AI에게 넘기고, 말소기준권리·인수여부·
 // 임차인 대항력 등을 정리한 권리분석 결과를 받아 돌려준다.
 //
-// 무료 AI를 폴백 체인으로 사용한다:
-//   1) Google Gemini (GEMINI_API_KEY, https://aistudio.google.com/apikey)
-//   2) Groq (GROQ_API_KEY, https://console.groq.com/keys) - Llama 무료
-// 앞의 것이 한도초과(429)·오류·키없음이면 다음 것으로 자동 전환한다.
+// AI 제공자 폴백 체인(앞의 것이 한도초과·오류·키없음이면 다음으로 자동 전환):
+//   1) Anthropic Claude (ANTHROPIC_API_KEY, https://console.anthropic.com) - 유료(크레딧)
+//   2) Google Gemini (GEMINI_API_KEY, https://aistudio.google.com/apikey) - 무료
+//   3) Groq (GROQ_API_KEY, https://console.groq.com/keys) - Llama 무료
+// 키가 없는 제공자는 건너뛴다.
 //
 // POST /api/analyze  body: { cortOfcCd, saNo, dspslGdsSeq, 사건번호, ... 물건필드 }
 
 import { getSessionCookie, fetchCaseDetail, fetchCurstExmndc } from "./_lib/court.js";
 
+const CLAUDE_MODEL = "claude-opus-5-5";
 const GEMINI_MODEL = "gemini-flash-latest";
 const GROQ_MODEL = "llama-3.3-70b-versatile";
 
@@ -75,7 +77,37 @@ function buildFactsText(item, caseDetail, curst) {
   return lines.join("\n");
 }
 
-// --- 무료 AI 제공자들 (각자 성공 시 텍스트 반환, 실패 시 throw) ---
+// --- AI 제공자들 (각자 성공 시 텍스트 반환, 실패 시 throw) ---
+// Anthropic Claude - 공식 SDK 없이(의존성 無) Messages API 를 raw HTTP 로 호출.
+// opus-5-5 는 적응형 사고가 켜져 있어 응답에 thinking 블록이 섞일 수 있으니 text 만 추출.
+async function callClaude(facts) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error("ANTHROPIC_API_KEY 없음");
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 4000,
+      system: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: facts }],
+    }),
+  });
+  const body = await r.json();
+  if (!r.ok) throw new Error(body?.error?.message || `Claude 오류 (${r.status})`);
+  const text = (body.content || [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text || "")
+    .join("\n")
+    .trim();
+  if (!text) throw new Error("Claude 응답이 비어있음");
+  return { analysis: text, provider: "Claude", model: CLAUDE_MODEL };
+}
+
 async function callGemini(facts) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY 없음");
@@ -117,17 +149,17 @@ async function callGroq(facts) {
   return { analysis: text, provider: "Groq", model: GROQ_MODEL };
 }
 
-// 시도 순서: Gemini → Groq (앞의 것이 실패/한도초과면 다음으로)
-const PROVIDERS = [callGemini, callGroq];
+// 시도 순서: Claude → Gemini → Groq (앞의 것이 실패/한도초과/키없음이면 다음으로)
+const PROVIDERS = [callClaude, callGemini, callGroq];
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.status(405).json({ error: "POST only" });
     return;
   }
-  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
     res.status(500).json({
-      error: "AI 키가 없습니다. Vercel 환경변수에 GEMINI_API_KEY 또는 GROQ_API_KEY 중 하나 이상을 추가하세요 (둘 다 무료).",
+      error: "AI 키가 없습니다. Vercel 환경변수에 ANTHROPIC_API_KEY / GEMINI_API_KEY / GROQ_API_KEY 중 하나 이상을 추가하세요.",
     });
     return;
   }
