@@ -18,6 +18,10 @@ const CLAUDE_MODEL = "claude-opus-5-5";
 const GEMINI_MODEL = "gemini-flash-latest";
 const GROQ_MODEL = "llama-3.3-70b-versatile";
 
+// AI 제공자가 느리면(예: 무료 과부하) 이 시간 안에 응답 못 하면 끊고 다음 제공자로 넘어간다.
+// → 느린 한 곳에 묶여 수십 초 대기하는 일을 막는다(빠른 Groq 폴백이 즉시 받음).
+const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 20000;
+
 const SYSTEM_PROMPT = `당신은 한국 법원경매 물건의 권리분석을 돕는 보조 도구입니다.
 아래 제공되는 사건 정보(등기부상 권리관계 요약, 현황조사서상 점유관계·임차인 현황, 물건 기본정보)만을
 근거로 권리분석을 작성하세요. 정보에 없는 내용은 추측하지 말고 "제공된 정보로는 판단할 수 없음"이라고
@@ -96,6 +100,7 @@ async function callClaude(facts) {
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: facts }],
     }),
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
   });
   const body = await r.json();
   if (!r.ok) throw new Error(body?.error?.message || `Claude 오류 (${r.status})`);
@@ -119,6 +124,7 @@ async function callGemini(facts) {
       system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts: [{ text: facts }] }],
     }),
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
   });
   const body = await r.json();
   if (!r.ok) throw new Error(body?.error?.message || `Gemini 오류 (${r.status})`);
@@ -141,6 +147,7 @@ async function callGroq(facts) {
       ],
       temperature: 0.3,
     }),
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
   });
   const body = await r.json();
   if (!r.ok) throw new Error(body?.error?.message || `Groq 오류 (${r.status})`);
