@@ -6,6 +6,9 @@ const SEARCH_PAGE = `${BASE}/pgj/index.on?w2xPath=%2Fpgj%2Fui%2Fpgj100%2FPGJ151F
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 
+// courtauction 이 느리게 응답할 때 함수가 무한정 대기하지 않도록 각 호출에 타임아웃.
+const COURT_TIMEOUT_MS = Number(process.env.COURT_TIMEOUT_MS) || 20000;
+
 function ymd(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -29,7 +32,10 @@ function collectCookie(res) {
 }
 
 async function getSessionCookie() {
-  const res = await fetch(SEARCH_PAGE, { headers: { "User-Agent": UA } });
+  const res = await fetch(SEARCH_PAGE, {
+    headers: { "User-Agent": UA },
+    signal: AbortSignal.timeout(COURT_TIMEOUT_MS),
+  });
   return collectCookie(res);
 }
 
@@ -46,6 +52,7 @@ async function postOn(path, body, cookie, extraHeaders) {
       ...extraHeaders,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(COURT_TIMEOUT_MS),
   });
   const text = await res.text();
   try {

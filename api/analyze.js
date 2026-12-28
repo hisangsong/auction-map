@@ -173,27 +173,52 @@ export default async function handler(req, res) {
     return;
   }
 
+  const debug = String((req.query && req.query.debug) || "") === "timing";
+  const T = {};
+
   try {
+    // 1) 세션 쿠키
+    let t = Date.now();
     const cookie = await getSessionCookie();
-    let caseDetail = {};
-    try { caseDetail = await fetchCaseDetail(cookie, { cortOfcCd, csNo, dspslGdsSeq }); } catch {}
-    let curst = null;
-    try { curst = await fetchCurstExmndc(cookie, { cortOfcCd, csNo }); } catch {}
+    T.cookie = Date.now() - t;
+
+    // 2) 사건상세 + 현황조사서를 "병렬"로(둘 다 쿠키만 필요, 서로 독립) → 한 호출 시간만 소요.
+    //    각 호출은 court.js 의 타임아웃이 걸려 있어 느려도 함수가 무한정 대기하지 않는다.
+    t = Date.now();
+    const [caseDetail, curst] = await Promise.all([
+      fetchCaseDetail(cookie, { cortOfcCd, csNo, dspslGdsSeq }).catch(() => ({})),
+      fetchCurstExmndc(cookie, { cortOfcCd, csNo }).catch(() => null),
+    ]);
+    T.court = Date.now() - t;
 
     const factsText = buildFactsText(item, caseDetail, curst);
+
+    // 진단 모드: AI 호출 없이 단계별 소요시간만 돌려준다.
+    if (debug) {
+      T.total = T.cookie + T.court;
+      res.status(200).json({
+        timing: T,
+        hasCaseDetail: !!(caseDetail && Object.keys(caseDetail).length),
+        hasCurst: !!curst,
+        factsLen: factsText.length,
+      });
+      return;
+    }
 
     const errors = [];
     for (const provider of PROVIDERS) {
       try {
+        t = Date.now();
         const out = await provider(factsText);
-        res.status(200).json({ analysis: out.analysis, provider: out.provider, model: out.model, facts: factsText });
+        T.ai = Date.now() - t;
+        res.status(200).json({ analysis: out.analysis, provider: out.provider, model: out.model, facts: factsText, timing: T });
         return;
       } catch (e) {
         errors.push(String(e && e.message ? e.message : e));
       }
     }
-    res.status(502).json({ error: "AI 분석 실패 (모든 제공자 오류): " + errors.join(" / ") });
+    res.status(502).json({ error: "AI 분석 실패 (모든 제공자 오류): " + errors.join(" / "), timing: T });
   } catch (e) {
-    res.status(500).json({ error: String(e && e.message ? e.message : e) });
+    res.status(500).json({ error: String(e && e.message ? e.message : e), timing: T });
   }
 }
