@@ -90,6 +90,13 @@
       border:none; border-radius:999px; padding:9px 16px; cursor:pointer; box-shadow:0 6px 16px rgba(0,0,0,.35); }
     .map-research-btn:hover { filter:brightness(1.05); }
     .map-research-btn:disabled { opacity:.7; cursor:wait; }
+    .yuchal-legend { position:absolute; left:12px; bottom:12px; z-index:12; display:flex; gap:9px; align-items:center;
+      flex-wrap:wrap; max-width:calc(100% - 24px); background:rgba(15,23,42,.82); color:#e2e8f0; backdrop-filter:blur(4px);
+      border:1px solid var(--line); border-radius:9px; padding:6px 10px; font-size:11.5px; box-shadow:0 4px 14px rgba(0,0,0,.3); }
+    .yuchal-legend b { color:#94a3b8; font-weight:600; margin-right:1px; }
+    .yuchal-legend span { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+    .yuchal-legend i { width:11px; height:11px; border-radius:50%; display:inline-block; }
+    @media (max-width:760px) { .yuchal-legend { font-size:10.5px; gap:7px; padding:5px 8px; left:8px; bottom:8px; } }
     .price-pill { transform:translate(-50%,-100%); color:#fff; font-size:12px; font-weight:700; padding:5px 10px;
       border-radius:999px; white-space:nowrap; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.4); border:2px solid #fff; position:relative; }
     .price-pill::after { content:""; position:absolute; left:50%; bottom:-7px; transform:translateX(-50%);
@@ -240,6 +247,13 @@
     </aside>
     <div id="map">
       <button type="button" class="map-research-btn" id="mapResearchBtn" onclick="researchInMapBounds()">🔍 이 지역에서 재검색</button>
+      <div class="yuchal-legend" id="yuchalLegend" title="핀 색 = 유찰 횟수 (많을수록 저렴)">
+        <b>유찰</b>
+        <span><i style="background:#64748b"></i>최초</span>
+        <span><i style="background:#d97706"></i>1회</span>
+        <span><i style="background:#ea580c"></i>2회</span>
+        <span><i style="background:#dc2626"></i>3회+</span>
+      </div>
     </div>
   </div>
 
@@ -571,6 +585,14 @@
       if (n === 1) return "1회유찰";
       if (n === 2) return "2회유찰";
       return "3회이상";
+    }
+    // 유찰이 많을수록 더 싸고(최저가↓) 뜨거운 색. 최초=중립 → 1·2회 → 3회+ 빨강.
+    function 유찰색(유찰) {
+      const n = 유찰 || 0;
+      if (n <= 0) return "#64748b"; // 최초 - 슬레이트(중립)
+      if (n === 1) return "#d97706"; // 1회 - 앰버
+      if (n === 2) return "#ea580c"; // 2회 - 오렌지
+      return "#dc2626";              // 3회+ - 레드
     }
     function 억(원) {
       if (!원) return "-";
@@ -1418,7 +1440,7 @@
           '<button class="fav-star'+(isFav(it)?' active':'')+'" title="관심목록">'+(isFav(it)?'★':'☆')+'</button></div>'+
           '<div class="addr">'+it.소재지+'</div>'+
           '<div class="row2"><span class="price">'+억(it.최저가)+' <span class="meta">('+it.최저가율+'%)</span></span>'+
-          '<span class="meta">'+it.유찰구분+' · '+it.매각기일+'</span></div>'+
+          '<span class="meta"><span style="color:'+유찰색(it.유찰)+';font-weight:700;">'+it.유찰구분+'</span> · '+it.매각기일+'</span></div>'+
           (curRecOnly ? '<div class="meta" style="color:#fbbf24;margin-top:5px;">⭐ '+추천사유(it)+'</div>' : '')+
           (isFav(it) && favChangeText(it) ? '<div class="meta" style="color:#34d399;margin-top:5px;">💧 관심등록 후 '+favChangeText(it)+'</div>' : '');
         el.onclick = () => selectItem(i);
@@ -1430,7 +1452,7 @@
     function makePill(it, i) {
       const pill = document.createElement("div");
       pill.className = "price-pill" + (i === activeIdx ? " active" : "");
-      pill.style.background = 색상[it.분류];
+      pill.style.background = 유찰색(it.유찰); // 유찰횟수에 따른 색(최초→3회+ 뜨겁게)
       if (it.구분 === "공매") { pill.style.borderColor = 구분색.공매; pill.style.borderWidth = "3px"; }
       pill.textContent = 억(it.최저가);
       pill.onclick = () => selectItem(i);
