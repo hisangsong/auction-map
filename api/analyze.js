@@ -14,7 +14,9 @@
 import { getSessionCookie, fetchCaseDetail, fetchCurstExmndc } from "./_lib/court.js";
 
 const GEMINI_MODEL = "gemini-flash-latest";
-const GROQ_MODEL = "llama-3.3-70b-versatile";
+// Groq 무료 티어 생산 모델(2026): openai/gpt-oss-120b(품질)·openai/gpt-oss-20b(최속).
+// (llama-3.3-70b-versatile 은 엔터프라이즈 전용으로 바뀌어 무료키 접근 불가)
+const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 
 // AI 제공자가 느리면(예: 무료 과부하) 이 시간 안에 응답 못 하면 끊고 다음 제공자로 넘어간다.
 // → 느린 한 곳에 묶여 수십 초 대기하는 일을 막는다(빠른 Groq 폴백이 즉시 받음).
