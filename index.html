@@ -1076,14 +1076,38 @@
       document.head.appendChild(s);
     }
 
+    // data.json(대용량)을 재시도와 함께 불러온다. 모바일 네트워크가 끊기거나 느릴 때
+    // 한 번 실패해도 바로 포기하지 않도록 최대 3회 시도한다.
+    async function loadDataJson() {
+      let lastErr;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const r = await fetch("data.json", { cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return await r.json();
+        } catch (e) {
+          lastErr = e;
+          if (i < 2) await new Promise((res) => setTimeout(res, 1000 * (i + 1)));
+        }
+      }
+      throw lastErr;
+    }
+
     async function initMap() {
       map = new kakao.maps.Map(document.getElementById("map"), { center:new kakao.maps.LatLng(37.5665,126.9780), level:8 });
       places = new kakao.maps.services.Places();
       setupMapMoveWatcher();
       loadSeen();
       try {
-        DATA = await (await fetch("data.json")).json();
-      } catch (e) { showOverlay("데이터 로딩 실패", "data.json 을 불러오지 못했습니다: " + e); return; }
+        DATA = await loadDataJson();
+      } catch (e) {
+        showOverlay("데이터 로딩 실패",
+          "데이터를 불러오지 못했습니다. 네트워크 상태를 확인하고 새로고침해 주세요.<br>" +
+          "(데이터가 커서 느린 네트워크에선 실패할 수 있습니다)<br><br>" +
+          '<button onclick="location.reload()" style="padding:8px 16px;border-radius:8px;border:none;background:var(--accent);color:#0f172a;font-weight:700;cursor:pointer;">다시 시도</button>' +
+          '<div style="margin-top:8px;color:var(--muted);font-size:12px;">' + e + "</div>");
+        return;
+      }
       computeNewItems(DATA.items); // 이전 방문 대비 신규 경매물건 표시
       document.getElementById("srcBadge").textContent = "경매 " + DATA.items.length.toLocaleString() + "건" + (DATA.updatedAt ? " · " + DATA.updatedAt + " 기준" : "");
       buildSidoSelect();

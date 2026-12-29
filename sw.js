@@ -36,15 +36,19 @@ self.addEventListener("fetch", (e) => {
   const isData = url.pathname.endsWith(".json") || url.pathname.startsWith("/api/");
   const isDoc = req.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html");
 
-  if (isData || isDoc) {
-    // 네트워크 우선 → 최신 유지, 실패 시 캐시 폴백
+  // 데이터/API 는 SW 가 가로채지 않고 브라우저에 그대로 맡긴다.
+  //   - data.json 은 16MB+ 라 SW 프록시가 아이폰 등에서 불안정.
+  //   - 예전엔 실패 시 폴백으로 index.html(HTML)을 돌려줘 .json() 파싱이 깨지며
+  //     "데이터 로딩 실패"가 났다. 가로채지 않으면 그 버그가 사라진다.
+  if (isData) return;
+
+  if (isDoc) {
+    // 문서(앱 셸): 네트워크 우선 → 최신 유지, 실패(오프라인) 시에만 캐시 셸로 폴백.
     e.respondWith(
       fetch(req)
         .then((res) => {
-          if (isDoc) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
           return res;
         })
         .catch(() => caches.match(req).then((m) => m || caches.match("./index.html")))
