@@ -689,6 +689,7 @@
         authUser = (data && data.session && data.session.user) || null;
         updateAuthUI();
         if (authUser) onLoggedIn();
+        else maybeAutoLogin(); // 로그인 안 돼 있으면 자동으로 구글 로그인 시작
       });
       sb.auth.onAuthStateChange((_evt, session) => {
         const was = authUser && authUser.id;
@@ -697,14 +698,37 @@
         if (authUser && authUser.id !== was) onLoggedIn();
       });
     }
+    // 구글 로그인 시작(수동/자동 공용). alert 없이 리다이렉트.
+    function startLogin(silent) {
+      if (!sb) return;
+      sb.auth.signInWithOAuth({ provider: "google",
+        options: { redirectTo: location.origin + location.pathname } })
+        .then(({ error }) => {
+          if (error && !silent) window.alert("로그인 오류: " + error.message + "\n(Supabase에서 Google 로그인 설정이 완료됐는지 확인해 주세요.)");
+          else if (error) console.warn("자동 로그인 실패:", error.message);
+        });
+    }
+    // 앱 열 때 자동 로그인(옵션 B). 단: ①명시적 로그아웃 상태면 안 함(로그아웃 유지)
+    // ②한 탭 세션에서 1회만(취소/실패 시 무한 리다이렉트 방지).
+    function maybeAutoLogin() {
+      if (authUser || !sb) return;
+      let off = ""; try { off = localStorage.getItem("autoLoginOff") || ""; } catch (e) {}
+      if (off === "1") return;
+      let tried = ""; try { tried = sessionStorage.getItem("autoLoginTried") || ""; } catch (e) {}
+      if (tried === "1") return;
+      try { sessionStorage.setItem("autoLoginTried", "1"); } catch (e) {}
+      startLogin(true);
+    }
     function onAuthClick() {
       if (!sb) { window.alert("로그인 기능 준비 중입니다. 잠시 후 다시 시도해 주세요."); return; }
       if (authUser) {
-        if (window.confirm("로그아웃 할까요?")) sb.auth.signOut();
+        if (window.confirm("로그아웃 할까요?")) {
+          try { localStorage.setItem("autoLoginOff", "1"); } catch (e) {} // 로그아웃 후 자동로그인 중단
+          sb.auth.signOut();
+        }
       } else {
-        sb.auth.signInWithOAuth({ provider: "google",
-          options: { redirectTo: location.origin + location.pathname } })
-          .then(({ error }) => { if (error) window.alert("로그인 오류: " + error.message + "\n(Supabase에서 Google 로그인 설정이 완료됐는지 확인해 주세요.)"); });
+        try { localStorage.removeItem("autoLoginOff"); } catch (e) {} // 수동 로그인 = 자동로그인 다시 허용
+        startLogin(false);
       }
     }
     function updateAuthUI() {
