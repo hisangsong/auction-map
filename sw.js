@@ -4,13 +4,18 @@
  *   오프라인일 때만 캐시로 폴백한다. (data.json 은 24MB라 사전 캐시하지 않음)
  * - 카카오맵 등 외부 리소스는 건드리지 않고 브라우저에 맡긴다.
  */
-const CACHE = "auction-map-v1";
+// 캐시 버전을 올리면(v1→v2) 다음 접속 때 새 SW가 설치되며 옛 셸 캐시를 지워
+// 사용자 기기의 오래된/깨진 앱 셸이 자동으로 갱신된다.
+const CACHE = "auction-map-v2";
 const SHELL = ["./", "./index.html", "./manifest.json",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
+  // 셸 리소스 하나가 실패해도 설치 전체가 깨지지 않도록 개별 캐싱(allSettled).
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.allSettled(SHELL.map((u) => c.add(u))))
+      .then(() => self.skipWaiting())
   );
 });
 
