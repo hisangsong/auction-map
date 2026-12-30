@@ -2412,6 +2412,24 @@
       });
     }
 
+    // 진단 모드: ?debug=1 로 열면 자바스크립트 오류를 화면 하단에 빨간 박스로 표시한다.
+    // (사용자가 '에러 발생' 시 실제 메시지를 캡처해 보고할 수 있게. 평상시엔 숨김.)
+    if (/[?&]debug=1/.test(location.search)) {
+      const showErr = (msg) => {
+        const t = document.createElement("div");
+        t.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:100002;background:#b91c1c;color:#fff;" +
+          "padding:10px 12px;border-radius:10px;font-size:12px;font-family:inherit;line-height:1.5;box-shadow:0 6px 24px rgba(0,0,0,.5);";
+        t.innerHTML = '<b>⚠️ 오류</b> <span style="float:right;cursor:pointer;">✕</span><div style="margin-top:4px;word-break:break-all;">' +
+          String(msg).slice(0, 400) + "</div>";
+        t.querySelector("span").onclick = () => t.remove();
+        document.body.appendChild(t);
+      };
+      window.addEventListener("error", (e) =>
+        showErr((e.message || "error") + (e.filename ? " @" + e.filename.split("/").pop() + ":" + e.lineno : "")));
+      window.addEventListener("unhandledrejection", (e) =>
+        showErr("promise: " + (e.reason && (e.reason.message || e.reason))));
+    }
+
     /* ===== 새 배포 감지 → 갱신 토스트 (탭을 열어둔 사용자도 즉시 반영) =====
        처음 로드 때의 배포 SHA를 기억하고, 탭이 다시 보일 때마다 /api/version 을
        조회해 값이 달라지면 "새 버전" 토스트를 띄운다. 탭하면 새로고침(네트워크 우선
